@@ -39,11 +39,11 @@ def release_dll(work):
 def setup_msvc():
     vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
     vs = subprocess.check_output(
-        [vswhere, "-latest", "-products", "*", "-version", "[17,18)", "-requires",
+        [vswhere, "-latest", "-products", "*", "-requires",
          "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath", "-utf8"],
         encoding="utf-8").strip()
     if not vs:
-        raise SystemExit("VS 2022 with x64 C++ build tools is required.")
+        raise SystemExit("Visual Studio with x64 C++ build tools is required.")
     vcvars = Path(vs) / "VC/Auxiliary/Build/vcvars64.bat"
     output = subprocess.check_output(
         f'cmd.exe /d /u /c call "{vcvars}" >nul && set', encoding="utf-16le")

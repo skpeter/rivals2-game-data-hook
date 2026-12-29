@@ -87,7 +87,7 @@ replay management or advanced statistics calculation.
 
 ## Build and verify from source
 
-Use Python 3.12, Git, GitHub CLI and Visual Studio 2022 C++ x64 Build Tools
+Use Python 3.12, Git, GitHub CLI and Visual Studio C++ x64 Build Tools
 with Windows SDK. Run from the repository root:
 
 ```powershell
