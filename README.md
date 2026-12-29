@@ -95,10 +95,13 @@ python tools/build.py
 python -m pip install --target build/test-python --only-binary=:all: lupa==2.9
 python -B -m unittest discover -s tests -v
 python -B tests/network.py
-python tools/package.py
+python tools/package.py --version 0.1.0
 ```
 
 The build fetches pinned UE4SS and fmt headers and generates an import
 library from the checksum-verified UE4SS release. `--ue4ss-dll PATH` uses
-your matching local DLL instead. `dist/Rivals2GameData-0.1.0.zip` includes
-only the release mod, receiver, docs and sample. No probe or test inputs.
+your matching local DLL instead. The zip includes only the release mod,
+receiver, docs and sample. No probe or test inputs.
+
+Pushes to `main` and version tags (`v*`) run the GitHub Actions workflow.
+After tests pass, it publishes a GitHub Release with the Windows zip.

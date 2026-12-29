@@ -1,11 +1,15 @@
 """Package only distributable files, never the installed development copy."""
+import argparse
 import json
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--version", default="0.1.0", help="Release version used in the zip name.")
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 mod = root / "mod/Rivals2GameData"
-target = root / "dist/Rivals2GameData-0.1.0.zip"
+target = root / f"dist/Rivals2GameData-{args.version}.zip"
 files = {f"Mods/Rivals2GameData/{name}": mod / name
          for name in ("config.ini", "Scripts/main.lua", "dlls/main.dll")}
 files.update({Path(name).name: root / name for name in

@@ -1,0 +1,75 @@
+name: Test and release
+
+# Every push and pull request builds and tests on Windows. A push to main or a
+# version tag that passes also publishes a GitHub Release with the install zip.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Lua test runtime
+        run: python -m pip install --target build/test-python --only-binary=:all: lupa==2.9
+      - name: Build native DLL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/build.py
+      - name: Collector tests
+        run: python -B -m unittest discover -s tests -v
+      - name: Network tests
+        run: python -B tests/network.py
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Choose version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+          } else {
+            $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          }
+          echo "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Build native DLL
+        run: python tools/build.py
+      - name: Package zip
+        run: python tools/package.py --version $env:VERSION
+      - name: Publish release
+        shell: pwsh
+        run: |
+          $notes = @"
+          Built from $($env:GITHUB_SHA.Substring(0,7)): $(git log -1 --format=%s)
+
+          **Rivals2GameData-$($env:VERSION).zip**: the UE4SS Lua/C++ mod, LAN receiver and docs.
+          Requires the existing UE4SS 4.0.0 install. Extract \`Mods/Rivals2GameData\` into
+          \`Rivals2\\Binaries\\Win64\\ue4ss\\Mods\\\` and enable it in \`mods.txt\`.
+
+          Full instructions: see the README.
+          "@
+          $notes | Set-Content -Encoding utf8 notes.md
+          $tag = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME } else { "v$($env:VERSION)" }
+          gh release create $tag "dist/Rivals2GameData-$($env:VERSION).zip" `
+            --target $env:GITHUB_SHA `
+            --title "Rivals2GameData $($env:VERSION)" `
+            --notes-file notes.md `
+            --latest
