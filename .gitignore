@@ -1,0 +1,5 @@
+/build/
+/dist/
+/mod/Rivals2GameData/dlls/*.dll
+__pycache__/
+*.pyc

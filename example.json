@@ -1,0 +1,30 @@
+{
+  "state": "in_game",
+  "is_match": true,
+  "is_results_screen": false,
+  "stage": "Wall Run",
+  "remaining_frames": 28126,
+  "winner_slot": null,
+  "players": [
+    {
+      "slot": 1,
+      "active": true,
+      "name": "Player1",
+      "character": "Ranno",
+      "skin": "Default__Skin_Ran_Default_C",
+      "palette": "CS_Ran_Default_Neutral",
+      "stocks": 3,
+      "damage": 8
+    },
+    {
+      "slot": 2,
+      "active": true,
+      "name": "Player2",
+      "character": "Ranno",
+      "skin": "Default__Skin_Ran_Default_C",
+      "palette": "CS_Ran_Default_Neutral",
+      "stocks": 3,
+      "damage": 0
+    }
+  ]
+}
