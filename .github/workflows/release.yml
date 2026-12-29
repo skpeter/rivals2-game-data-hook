@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Lua test runtime
-        run: python -m pip install --target build/test-python --only-binary=:all: lupa==2.9
+        run: 'python -m pip install --target build/test-python --only-binary=:all: lupa==2.9'
       - name: Build native DLL
         env:
           GH_TOKEN: ${{ github.token }}
