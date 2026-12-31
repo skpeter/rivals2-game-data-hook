@@ -18,6 +18,11 @@ int publish(const Lua& lua) {
     return 1;
 }
 
+int exportHz(const Lua& lua) {
+    lua.set_integer(collectorHz());
+    return 1;
+}
+
 class Mod final : public RC::CppUserModBase {
     std::jthread worker;
 public:
@@ -26,6 +31,7 @@ public:
         ModVersion = STR("0.1.0");
         register_on_lua_start([](CppUserModBase* base, Lua& lua, Lua&, Lua&, Lua*) {
             lua.register_function("R2Publish", publish);
+            lua.register_function("R2ExportHz", exportHz);
             try {
                 static_cast<Mod*>(base)->worker = std::jthread([](std::stop_token stop){ server.run(stop); });
             } catch (...) {

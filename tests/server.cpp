@@ -12,6 +12,10 @@ int main() {
             std::cout << server.status.load() << std::endl;
             continue;
         }
+        if (line=="hz") {
+            std::cout << collectorHz() << std::endl;
+            continue;
+        }
         if (line.size() >= 16384) return 2;
         while (!server.feed.publish(line)) std::this_thread::yield();
     }

@@ -1,6 +1,7 @@
 {
   "state": "in_game",
   "is_match": true,
+  "is_replay": false,
   "is_results_screen": false,
   "stage": "Wall Run",
   "remaining_frames": 28126,

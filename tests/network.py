@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from build import setup_msvc
 
 
-def exercise(server, address):
+def exercise(server, address, config):
     def send(data):
         server.stdin.write(data + "\n")
         server.stdin.flush()
@@ -23,6 +23,15 @@ def exercise(server, address):
             break
         time.sleep(.02)
     assert status == "TCP ready; no discovery", status
+    send("hz")
+    assert server.stdout.readline().strip() == "20"
+    network = config.read_text()
+    config.write_text(network + "\n[collector]\nExportHz=10\n")
+    send("hz")
+    assert server.stdout.readline().strip() == "10"
+    config.write_text(network + "\n[collector]\nExportHz=99\n")
+    send("hz")
+    assert server.stdout.readline().strip() == "20"
     send('{"id":0}')
     with socket.socket() as slow, socket.create_connection(address, 3) as fast, fast.makefile("rb") as stream:
         slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512)
@@ -56,11 +65,12 @@ if __name__ == "__main__":
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         address = s.getsockname()
-    (work / "config.ini").write_text(
+    config = work / "config.ini"
+    config.write_text(
         f"[network]\nBindAddress=127.0.0.1\nTcpPort={address[1]}\nUdpPort=6500\nDiscovery=0\n")
     with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
         try:
-            exercise(p, address)
+            exercise(p, address, config)
         finally:
             p.stdin.close()
             try:

@@ -86,6 +86,40 @@ those unused hooks.
   No global object searches in the steady-state match path. **Zero frame
   impact is not established.** Recheck on the intended tournament machine.
 
+## Replays
+
+Same game and loader build, tested 2026-12-31 with ReplayAutoPlay enabled.
+
+- Replays fill the normal HUD (menu state 5, session state 4), and
+  `IsLocalSession()` is true, so the live reader works unchanged. There is
+  no menu state 6. `MatchEndFrame` is set at the KO, as in a live match.
+- **`IsReplayMode()` is not reliable.** When a replay whose match was quit
+  ends and the next one starts, it stays false for that whole replay. This
+  happened both times it was tried. The previous collector exported it as a
+  live match. `bLocalSessionStartedFromMainMenu` was false there and true in
+  local versus.
+- `GetReplayFilename()` alone proves nothing. It keeps the last replay's name
+  after leaving it, is empty when a live match starts, and later holds the
+  full path of the match being recorded. The path is never exported.
+- When one replay starts from inside another, the filename changes first and
+  the HUD keeps the previous match for a moment (once, for the whole replay).
+  Data waits until stocks and skins agree with the new player entities.
+- Putting the HUD back on screen mid-replay briefly reads 0-0 stocks. The
+  collector repeats the previous sample instead.
+- Checked over TCP: eight different replays, with tags, characters, stage,
+  clock and stocks, seven KO winners, pausing, seeking both ways, and hops
+  between replays on the same and on different stages. A CPU match exported
+  live and then from its own replay ended identically (clock 11341, 1 stock
+  at 99%, 0 at 120%, winner slot 1). `SeekReplay` takes whole milliseconds.
+  Calling it from a script after the KO made the game leave the replay.
+  Not tested:
+  the on-screen timeline controls, timeouts, teams and replays with more
+  than two players.
+- Live CPU match, seven 4-second windows each, alternating: on 3020 frames,
+  mean 8.333 ms, max 10 ms, 0 over 12.5 ms; off 3017 frames, mean 8.337 ms,
+  max 16 ms, 1 over 12.5 ms. Off bypassed the collector, not the loader.
+  The replay check itself takes about 0.004 ms per sample.
+
 ## Recheck procedure
 
 With the game closed, run `python tools/deploy.py probe` from this checkout.

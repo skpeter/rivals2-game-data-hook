@@ -25,12 +25,18 @@ struct Settings {
     bool discovery;
 };
 
-std::optional<Settings> settings() {
+std::filesystem::path configPath() {
     wchar_t module[32768];
     auto n = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), module, std::size(module));
     if (!n || n == std::size(module)) return {};
     auto ini = std::filesystem::path(module).parent_path().parent_path() / L"config.ini";
     if (!std::filesystem::is_regular_file(ini)) return {};
+    return ini;
+}
+
+std::optional<Settings> settings() {
+    auto ini = configPath();
+    if (ini.empty()) return {};
     auto number = [&](const wchar_t* key) { return GetPrivateProfileIntW(L"network",key,0,ini.c_str()); };
     wchar_t ip[64]{};
     GetPrivateProfileStringW(L"network",L"BindAddress",L"",ip,std::size(ip),ini.c_str());
@@ -195,6 +201,13 @@ void serve(Server& server, const Settings& cfg, const Lan& lan, std::stop_token 
         std::this_thread::sleep_for(5ms);
     }
 }
+}
+
+int collectorHz() {
+    auto ini = configPath();
+    if (ini.empty()) return 20;
+    int hz = GetPrivateProfileIntW(L"collector", L"ExportHz", 20, ini.c_str());
+    return hz >= 1 && hz <= 60 ? hz : 20;
 }
 
 void Server::run(std::stop_token stop) noexcept {

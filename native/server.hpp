@@ -8,3 +8,5 @@ struct Server {
     std::atomic<const char*> status{"starting"};
     void run(std::stop_token stop) noexcept;
 };
+
+int collectorHz();

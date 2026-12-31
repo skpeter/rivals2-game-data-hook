@@ -1,6 +1,7 @@
 # Rivals2GameData 0.1.0
 
-Live **local versus 1v1** data from Rivals of Aether II for a streaming PC.
+Live **local versus 1v1** and **1v1 replay** data from Rivals of Aether II for a
+streaming PC.
 One UE4SS mod, no background application on the game PC. The Lua collector
 reads the current HUD and results. A native worker serves complete JSON
 snapshots over TCP and advertises on the LAN. See [example.json](example.json)
@@ -21,7 +22,7 @@ observations and limits.
    Keep the other entries and existing settings. EngineTick and
    UObjectProcessEvent should be enabled. No other hooks are needed.
 4. Start the game normally. Check `ue4ss/UE4SS.log` for `[Rivals2GameData]`
-   followed by `Collector ready` and `TCP and UDP ready`. Play Local → Versus
+   followed by `Collector ready (20 Hz)` and `TCP and UDP ready`. Play Local → Versus
    with two players. Don't use the mod for online play.
 
 To disable, close the game and set the entry to `Rivals2GameData : 0`.
@@ -49,6 +50,9 @@ Settings live in `Rivals2GameData/config.ini`; restart the game after changes.
   once per second to subnet UDP `6500`. Set `Discovery=0` for direct TCP
   only, or change `UdpPort` and the receiver's `--udp`. The announcement
   does not include the TCP port. Discovery normally won't cross routers.
+- `ExportHz=20` is the match and versus snapshot rate. Allowed values are
+  1 to 60. Lower values reduce how often the HUD is read. Menus stay at
+  4 Hz, or at `ExportHz` if that is lower. A missing or invalid value uses 20.
 
 This is **unencrypted and unauthenticated**. Up to eight local-subnet clients
 can see player tags. Use only a trusted network. If Windows Firewall blocks
@@ -59,8 +63,9 @@ without UDP. Never forward these ports to the internet.
 
 ## Payload
 
-Each line is a snapshot, not an event. Target cadence is 20 Hz during play
-and 4 Hz in menus/results. TCP reads may split or combine lines. Use the
+Each line is a snapshot, not an event. Default cadence is 20 Hz during play
+and 4 Hz in menus/results, or the `ExportHz` setting when that is changed.
+TCP reads may split or combine lines. Use the
 most recent complete line, discard stale state on disconnect, and reconnect.
 If no new sample arrives for two seconds, the server drops clients and
 stops broadcasting until sampling resumes. Slow readers may skip updates.
@@ -68,7 +73,11 @@ stops broadcasting until sampling resumes. Slow readers may skip updates.
 - `state`: `menu`, `character_select`, `stage_select`, `versus`, `loading`,
   `waiting`, `in_game`, `paused`, `game_end`, `results` or `unsupported`.
   `waiting` means no valid pair of HUD slots. No match data is provided
-  for replays, online play, training or teams.
+  for online play, training or teams.
+- `is_replay`: true while a replay is being watched. Replays use the same
+  states and fields as a live match, so **check this if you count results or
+  must only show live play**. Seeking can move stocks, damage and the clock
+  in either direction. `loading` separates one replay from the next.
 - `stage`: stage skin name; `remaining_frames`: displayed clock at 60
   frames per second. Divide by 60 for seconds. `is_match` is true while
   playing or paused. `is_results_screen` identifies results, not the KO.
@@ -77,7 +86,9 @@ stops broadcasting until sampling resumes. Slow readers may skip updates.
   `character`, `skin` (asset name), `palette` (color ID), `stocks`, and
   `damage` (current HUD percent). Match by slot, not array index or tag.
 - `winner_slot`: one-based slot only after the two result ranks agree on
-  a winner. Final values persist through results. Missing data is `null`;
+  a winner. Final values persist through results. Replays have no results
+  screen: the winner is set in `game_end` when exactly one player has stocks
+  left, and stays `null` after a timeout or quit. Missing data is `null`;
   a quit isn't a win. Deduplicate repeated results in consuming software.
 
 Inspired by [roa-game-data-hook](https://github.com/sticks-stuff/roa-game-data-hook)

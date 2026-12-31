@@ -25,22 +25,23 @@ function clock(m,s,f)
 end
 
 menu, session, paused = 5, 4, false
-gi = obj{CurrentStageSkinName=text("Wall Run")}
+gi = obj{CurrentStageSkinName=text("Wall Run"), bLocalSessionStartedFromMainMenu=true}
 function gi:GetSessionState() return session end
 function gi:IsPaused() return paused end
 function gi:IsLocalSession() return mode ~= "NonLocal" end
 for _,name in ipairs(modes) do
     gi["Is"..name] = function() return mode == name end
 end
-game = obj{GameplaySession={MatchEndFrame={Value=-1}}, TimeSettingInMinutes={Value=8}, StockSetting={Value=3}}
+game = obj{GameplaySession={MatchEndFrame={Value=-1}, GameplayFrame={Value=300}}, TimeSettingInMinutes={Value=8}, StockSetting={Value=3}}
 function game:IsTeamsOrCrewsEnabled() return mode == "Teams" end
 
-local entities = {}
+entities = {}
 local function player(index, tag, palette, stocks, damage)
-    entities[index+1] = obj{bActive={Value=true}, PlayerTagName={Value=text(tag)},
-                            SelectedPalette={Value=text(palette)}}
+    local skin = obj{GetFName=function() return text("Fleet_Default") end}
+    entities[index+1] = obj{GetSkin=function() return skin end, bActive={Value=true}, PlayerTagName={Value=text(tag)},
+                            SelectedPalette={Value=text(palette)}, StocksRemaining={Value=stocks}}
     return obj{PlayerIndex=index, bIsOwnerEntityActive=true, CharacterName=text("Fleet"),
-               SkinDefinition=obj{GetFName=function() return text("Fleet_Default") end},
+               SkinDefinition=skin,
                StockCount=stocks, Damage=damage}
 end
 children = {player(3, "P4", "Red", 2, 42), player(1, tag, "Blue", 3, 17)}
@@ -67,9 +68,14 @@ function results:GetPlayerRank(index)
 end
 function finish() menu, session, ui.CurrentScreen = 6, 5, results end
 
+filename, loading, replayCalls = "", false, 0
+local rs = obj{}
+function rs:GetReplayFilename() replayCalls = replayCalls+1; return text(filename) end
+function rs:IsLoadingReplay() replayCalls = replayCalls+1; return loading end
+
 function FindFirstOf(name)
     table.insert(lookups, name)
-    return ({RivalsGameInstance=gi, RivalsUIManagerSubsystem=ui})[name]
+    return ({RivalsGameInstance=gi, RivalsUIManagerSubsystem=ui, RivalsReplaySubsystem=rs})[name]
 end
 function StaticFindObject(path)
     assert(path == "/Script/Rivals2.Default__RivalsGameBlueprintFunctionLibrary")
@@ -80,18 +86,18 @@ end
 
 
 class CollectorTest(unittest.TestCase):
-    modes = ("OnlineSession ReplayMode TrainingMode ArcadeMode BotMatchMode "
+    modes = ("OnlineSession TrainingMode ArcadeMode BotMatchMode "
              "TrialsMode TutorialMode TargetBreak CrewsSession").split()
 
     def setUp(self):
         self.lua = LuaRuntime()
         self.g = self.lua.globals()
-        self.g.modes = self.lua.table_from(self.modes)
+        self.g.modes = self.lua.table_from([*self.modes, "ReplayMode"])
         self.g.tag = 'Zoë "雪"\\🎮' + "".join(map(chr, range(32)))
         self.lua.execute(FAKES)
         self.lua.execute(COLLECTOR, name="main.lua")
 
-    def step(self, state, changes=""):
+    def step(self, state, changes="", replay=False):
         self.lua.execute(changes)
         self.g.output = None
         self.g.now += 0.25
@@ -100,8 +106,9 @@ class CollectorTest(unittest.TestCase):
         data = json.loads(self.g.output)
         self.assertEqual(data["state"], state)
         self.assertIs(data["is_match"], state in ("in_game", "paused"))
+        self.assertIs(data["is_replay"], replay)
         self.assertIs(data["is_results_screen"], state == "results")
-        if state != "results":
+        if state != "results" and not (replay and state == "game_end"):
             self.assertIsNone(data["winner_slot"])
         if state not in ("in_game", "paused", "game_end", "results"):
             self.assertEqual(data["players"], [])
@@ -196,6 +203,134 @@ class CollectorTest(unittest.TestCase):
                 self.step("unsupported")
         self.step("unsupported", "mode=nil; gi.bInStoryMode=true")
         self.step("waiting", "gi.bInStoryMode=false; children[3]=children[1]")
+
+    REPLAY = 'mode="ReplayMode"; gi.bLocalSessionStartedFromMainMenu=false; filename="2026-A-Game1"'
+
+    def set_stocks(self, first, second):
+        """children[1] is slot 4, children[2] is slot 2; widgets and entities agree."""
+        self.lua.execute(f"children[1].StockCount, children[2].StockCount = {first}, {second}\n"
+                         f"entities[4].StocksRemaining.Value, entities[2].StocksRemaining.Value = {first}, {second}")
+
+    def test_replay_plays_pauses_and_seeks(self):
+        live = self.step("in_game")
+        data = self.step("in_game", self.REPLAY, replay=True)
+        self.assertEqual({**data, "is_replay": False}, live)
+        self.step("paused", "paused=true", replay=True)
+        self.set_stocks(1, 1)
+        seek = self.step("in_game", 'paused=false; hud.WBP_HUD_MatchTimer=clock("2","41","15")', replay=True)
+        self.assertEqual([p["stocks"] for p in seek["players"]], [1, 1])
+        self.set_stocks(3, 3)
+        back = self.step("in_game", 'hud.WBP_HUD_MatchTimer=clock("7","00","00")', replay=True)
+        self.assertEqual([p["stocks"] for p in back["players"]], [3, 3])
+        self.step("menu", 'menu=1; mode=nil')
+
+    def test_replay_end_winner_and_seek_back(self):
+        self.step("in_game", self.REPLAY, replay=True)
+        self.set_stocks(1, 0)
+        end = self.step("game_end", "game.GameplaySession.MatchEndFrame.Value=100", replay=True)
+        self.assertEqual(end["winner_slot"], 4)
+        self.assertEqual(self.step("game_end", replay=True), end)
+        self.set_stocks(3, 3)
+        self.assertIsNone(self.step("in_game", "game.GameplaySession.MatchEndFrame.Value=-1",
+                                    replay=True)["winner_slot"])
+
+    def test_replay_timeout_or_double_ko_has_no_winner(self):
+        for stocks in ((2, 1), (0, 0)):
+            with self.subTest(stocks=stocks):
+                self.load_collector(self.REPLAY)
+                self.set_stocks(*stocks)
+                end = self.step("game_end", "game.GameplaySession.MatchEndFrame.Value=100", replay=True)
+                self.assertIsNone(end["winner_slot"])
+
+    def test_next_replay_never_shows_previous_match(self):
+        self.step("in_game", self.REPLAY, replay=True)
+        self.set_stocks(1, 0)
+        self.step("game_end", "game.GameplaySession.MatchEndFrame.Value=100", replay=True)
+        # The filename changes first, while the old match is still on the HUD.
+        self.step("loading", 'filename="2026-B-Game2"; loading=true', replay=True)
+        self.step("loading", "loading=false; game.GameplaySession.MatchEndFrame.Value=-1;"
+                             "game.GameplaySession.GameplayFrame.Value=0", replay=True)
+        self.step("loading", "game.GameplaySession.GameplayFrame.Value=4;"
+                             "entities[4].StocksRemaining.Value, entities[2].StocksRemaining.Value = 3, 3",
+                  replay=True)
+        self.set_stocks(3, 3)
+        self.step("in_game", replay=True)
+
+    def test_replay_waits_for_the_new_characters(self):
+        self.step("loading", self.REPLAY + """
+            children[1].SkinDefinition={IsValid=function() return true end,
+                                        GetFName=function() return text("Old_Skin") end}""", replay=True)
+        self.step("in_game", "children[1].SkinDefinition=children[2].SkinDefinition", replay=True)
+
+    def test_replay_hud_redraw_keeps_last_stocks(self):
+        before = self.step("in_game", self.REPLAY, replay=True)
+        self.assertEqual(self.step("in_game", "children[1].StockCount=0; children[2].StockCount=0",
+                                   replay=True), before)
+
+    def test_replay_with_replay_mode_off(self):
+        """Observed in game: this must not be exported as a live match."""
+        self.step("in_game", self.REPLAY + "; mode=nil", replay=True)
+
+    def test_live_match_is_never_a_replay(self):
+        # Stale name after a replay, then the path of the match being recorded.
+        self.step("in_game", 'filename="2026-A-Game1"')
+        self.step("in_game", 'filename="C:/Users/x/Replays/2026-C-Game1"')
+        self.step("in_game", "gi.bLocalSessionStartedFromMainMenu=false")
+        self.step("unsupported", 'mode="OnlineSession"; filename="2026-A-Game1"')
+
+    def test_live_match_does_no_replay_work(self):
+        self.count_publishes(5)
+        for state in (1, 2, 3, 4):
+            self.g.menu = state
+            self.count_publishes(1)
+        self.assertEqual(self.g.replayCalls, 0)
+        self.assertEqual(len(self.g.lookups), 3)
+
+    def test_replay_searches_once(self):
+        self.lua.execute(self.REPLAY)
+        self.count_publishes(5)
+        self.assertEqual(len(self.g.lookups), 4)
+
+    def count_publishes(self, seconds, step=0.01):
+        published = 0
+        end = self.g.now + seconds
+        while self.g.now < end - 1e-9:
+            self.g.now += step
+            self.g.output = None
+            self.g.tick()
+            if self.g.output:
+                published += 1
+        return published
+
+    def load_collector(self, setup=""):
+        self.lua = LuaRuntime()
+        self.g = self.lua.globals()
+        self.g.modes = self.lua.table_from([*self.modes, "ReplayMode"])
+        self.g.tag = 'Zoë "雪"\\🎮' + "".join(map(chr, range(32)))
+        self.lua.execute(FAKES)
+        if setup:
+            self.lua.execute(setup)
+        self.lua.execute(COLLECTOR, name="main.lua")
+
+    def test_default_match_rate(self):
+        self.assertIn("20 Hz", self.g.log)
+        self.assertAlmostEqual(self.count_publishes(1), 20, delta=1)
+
+    def test_export_hz_setting(self):
+        self.load_collector("function R2ExportHz() return 10 end")
+        self.assertIn("10 Hz", self.g.log)
+        self.assertAlmostEqual(self.count_publishes(1), 10, delta=1)
+
+    def test_invalid_export_hz_keeps_default(self):
+        self.load_collector("function R2ExportHz() return 0 end")
+        self.assertIn("20 Hz", self.g.log)
+        self.assertAlmostEqual(self.count_publishes(1), 20, delta=1)
+
+    def test_menu_rate_follows_lower_export_hz(self):
+        self.load_collector("function R2ExportHz() return 2 end; menu=1")
+        self.assertAlmostEqual(self.count_publishes(1), 2, delta=1)
+        self.load_collector("menu=1")
+        self.assertAlmostEqual(self.count_publishes(1), 4, delta=1)
 
 
 if __name__ == "__main__":
